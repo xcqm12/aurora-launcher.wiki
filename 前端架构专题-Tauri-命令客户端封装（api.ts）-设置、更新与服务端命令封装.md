@@ -1,9 +1,10 @@
 # 设置、更新与服务端命令封装
 
 
-**本文引用的文件**   
+**本文引用的文件**
 
 - [src/api.ts](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts)
+- [src/App.tsx](https://github.com/xcqm12/aurora-launcher/blob/main/src/App.tsx)
 - [src-tauri/src/lib.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs)
 - [src-tauri/src/update.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs)
 - [src-tauri/src/multiplayer.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/multiplayer.rs)
@@ -31,7 +32,8 @@
 
 - 所有命令返回值类型来自同一份 TypeScript 类型声明，例如 `AppSettings`、`UpdateCheck`、`MpStatus`、`AiSettingsView`、`AiReply`、`VersionManifest`、`JavaRuntime`。
 - 后端以 `Result<T, String>` 或返回结构体的形式暴露命令。Tauri 会把非 `Ok` 结果转给前端的 `Promise` 拒绝语义，因此不能假设每个 Promise 都成功。
-- `saveSettings`、`downloadUpdate`、`applyUpdate` 等具有副作用的命令会修改磁盘或进程行为，应在界面层做确认与回退处理。
+- `saveSettings`、`downloadUpdate`、`applyUpdate`、`applyPortableUpdate` 等具有副作用的命令会修改磁盘或进程行为，应在界面层做确认与回退处理。
+- 更新域的下载与安装路径全部收敛在 `updates/` 子目录，前端不应把任意临时路径直接交给安装命令，而应使用 `UpdateDownload.path`。
 
 ### 前端调用入口结构
 
@@ -49,7 +51,8 @@
 | 外部链接 | `openExternal(url)` | `open_external` | `void` |
 | 版本检查 | `checkForUpdate()` | `check_for_update` | `UpdateCheck` |
 | 下载补丁 | `downloadUpdate(asset)` | `download_update` | `UpdateDownload` |
-| 安装补丁 | `applyUpdate(path)` | `apply_update` | `void` |
+| 安装补丁（安装版 / Linux 包管理器） | `applyUpdate(path)` | `apply_update` | `void` |
+| 自替换补丁（便携版 / AppImage） | `applyPortableUpdate(path)` | `apply_portable_update` | `void` |
 | 打开更新目录 | `openUpdateFolder()` | `open_update_folder` | `void` |
 | 联机主机 | `mpHost()` | `mp_host` | `MpStatus` |
 | 联机加入 | `mpJoin(code)` | `mp_join` | `MpStatus` |
@@ -73,7 +76,8 @@ graph TB
     External["打开外部地址<br/>open_external"]
     UpdateCheck["在线版本检查<br/>check_for_update"]
     UpdateDownload["下载更新资产<br/>download_update"]
-    UpdateApply["安装更新包<br/>apply_update"]
+    UpdateApply["安装安装版 / 系统安装包<br/>apply_update"]
+    UpdatePort["安装便携版 / AppImage<br/>apply_portable_update"]
     UpdateFolder["打开更新目录<br/>open_update_folder"]
     MpHost["创建联机主机<br/>mp_host"]
     MpJoin["加入联机房间<br/>mp_join"]
@@ -95,6 +99,7 @@ graph TB
     ApiModule --> UpdateCheck
     ApiModule --> UpdateDownload
     ApiModule --> UpdateApply
+    ApiModule --> UpdatePort
     ApiModule --> UpdateFolder
     ApiModule --> MpHost
     ApiModule --> MpJoin
@@ -110,16 +115,12 @@ graph TB
 
 **图示来源**
 
-- [src/api.ts:434-521](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L434-L521)
-- [src-tauri/src/lib.rs:627-670](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L627-L670)
-- [src-tauri/src/lib.rs:2137-2405](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2137-L2405)
-- [src-tauri/src/update.rs:200-505](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L200-L505)
-- [src-tauri/src/multiplayer.rs:3961-3991](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/multiplayer.rs#L3961-L3991)
-- [src-tauri/src/ai.rs:3933-3960](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/ai.rs#L3933-L3960)
+- [src/api.ts:340-388](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L340-L388)
+- [src-tauri/src/lib.rs:5139-5147](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L5139-L5147)
 
 **本节来源**
 
-- [src/api.ts:434-521](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L434-L521)
+- [src/api.ts:340-388](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L340-L388)
 
 ### 设置类命令
 
@@ -139,7 +140,7 @@ graph TB
 
 **本节来源**
 
-- [src/api.ts:434-434](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L434-L434)
+- [src api.ts:341](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L341)
 - [src-tauri/src/lib.rs:31-38](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L31-L38)
 
 #### `settings()`
@@ -164,7 +165,7 @@ graph TB
 
 **本节来源**
 
-- [src/api.ts:440-440](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L440-L440)
+- [src/api.ts:363](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L363)
 - [src-tauri/src/lib.rs:2137-2144](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2137-L2144)
 - [src-tauri/src/lib.rs:218-345](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L218-L345)
 
@@ -211,7 +212,7 @@ flowchart TD
 
 **本节来源**
 
-- [src/api.ts:441-442](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L441-L442)
+- [src/api.ts:364](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L364)
 - [src-tauri/src/lib.rs:2221-2277](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2221-L2277)
 
 #### `testProxy(proxy)`
@@ -252,12 +253,12 @@ sequenceDiagram
 
 **图示来源**
 
-- [src/api.ts:443-443](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L443-L443)
+- [src/api.ts:365](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L365)
 - [src-tauri/src/lib.rs:2277-2312](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2277-L2312)
 
 **本节来源**
 
-- [src/api.ts:443-443](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L443-L443)
+- [src/api.ts:365](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L365)
 - [src-tauri/src/lib.rs:2277-2312](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2277-L2312)
 
 #### `sakura(refresh?)`
@@ -284,7 +285,7 @@ sequenceDiagram
 
 **本节来源**
 
-- [src/api.ts:444-444](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L444-L444)
+- [src/api.ts:366](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L366)
 - [src-tauri/src/lib.rs:2314-2363](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2314-L2363)
 - [src-tauri/src/lib.rs:2363-2405](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2363-L2405)
 
@@ -303,12 +304,36 @@ sequenceDiagram
 
 **本节来源**
 
-- [src/api.ts:460-460](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L460-L460)
+- [src/api.ts:372](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L372)
 - [src-tauri/src/lib.rs:790-797](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L790-L797)
 
 ### 更新类命令
 
-更新域位于 `src-tauri/src/update.rs`，由 `lib.rs` 中的三个命令转发出去。前端收到的类型是 `UpdateCheck`、`UpdateAsset`、`UpdateDownload` 以及进度相关类型。
+更新域位于 `src-tauri/src/update.rs`，由 `lib.rs` 中的命令注册组转发出去，包括 `check_for_update`、`download_update`、`apply_update`、`apply_portable_update` 和 `open_update_folder`。前端收到的类型是 `UpdateCheck`、`UpdateAsset`、`UpdateDownload` 以及进度相关类型。
+
+#### `UpdateAsset` 五字段表
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| `name` | `string` | Release 中的原始文件名，例如 `Aurora-Launcher-...-standard-x64-setup.exe` |
+| `url` | `string` | 官方 Release 下载地址 |
+| `size` | `number` | 字节长度 |
+| `sha256` | `string \| null` | 从 `SHA256SUMS.txt` 解析出的小写哈希；缺失时为 `null` |
+| `kind` | `string` | 发行形态，取值由后端根据文件名推断 |
+
+#### `kind` 七取值与归类规则
+
+| 取值 | 匹配特征 | 常见产物示例 |
+|---|---|---|
+| `setup` | `.exe` 文件名含 `setup` 或后缀为 `.msi` | `Aurora-Launcher-…-x64-setup.exe` |
+| `portable` | `.exe` 文件名含 `portable` | `Aurora-Launcher-…-standard-portable.exe` |
+| `deb` | 后缀为 `.deb` | `Aurora-Launcher-…_amd64.deb` |
+| `rpm` | 后缀为 `.rpm` | `Aurora-Launcher-…-1.x86_64.rpm` |
+| `appimage` | 后缀为 `.appimage` | `Aurora-Launcher-…-x86_64.AppImage` |
+| `dmg` | 后缀为 `.dmg` 或 `.pkg` | `Aurora-Launcher-…-arm64.dmg` |
+| `archive` | 后缀为 `.tar.gz`、`.tgz`、`.tar.xz` 或 `.zip` | 第三方分发或归档产物 |
+
+未命中上述规则的扩展名会被归类为 `unknown`，这类资产在 `check_for_update` 内就会因 `info.kind != KIND_UNKNOWN` 被排除，不再出现在前端列表里。因此正常情况下前端拿到的 `assets` 不会再包含未知分类的条目，但若上游发布了命名不符合约定的新版本，仍能提前发现。
 
 #### `checkForUpdate()`
 
@@ -338,20 +363,22 @@ flowchart TD
     ParseTag --> GetBuildVersion["读取四段构建版本"]
     GetBuildVersion --> CollectAssets["遍历 release 资产"]
     CollectAssets --> ReadChecksums["下载 SHA256SUMS.txt 并建立文件名到哈希映射"]
-    ReadChecksums --> FilterVariant["按标准版或区域限制版过滤资产"]
-    FilterVariant --> CompareVersions["逐段比较 latest 与 current"]
+    ReadChecksums --> InferKind["按文件名推断 kind"]
+    InferKind --> FilterVariant["按标准版或区域限制版过滤资产"]
+    FilterVariant --> FilterPlatform["按 host_platform 与 host_arch 过滤"]
+    FilterPlatform --> CompareVersions["逐段比较 latest 与 current"]
     CompareVersions --> Respond["返回 UpdateCheck"]
 ```
 
 **图示来源**
 
-- [src/api.ts:435-435](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L435-L435)
+- [src/api.ts:342](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L342)
 - [src-tauri/src/update.rs:141-202](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L141-L202)
 - [src-tauri/src/update.rs:42-89](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L42-L89)
 
 **本节来源**
 
-- [src/api.ts:435-435](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L435-L435)
+- [src/api.ts:342](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L342)
 - [src-tauri/src/update.rs:42-89](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L42-L89)
 - [src-tauri/src/update.rs:141-202](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L141-L202)
 
@@ -364,15 +391,17 @@ flowchart TD
 | 参数对象 | `name`、`url`、`size`、`sha256` |
 | 返回值类型 | `UpdateDownload` |
 | 字段 | `path`、`sha256`、`size` |
-| 失败形态 | 下载失败、目标目录无法创建、SHA256 不一致 |
+| 失败形态 | 下载失败、目标目录无法创建、SHA256 不一致、URL 不在官方域名白名单内 |
 
-`asset.sha256` 可能是空值，前端要把它转换成 `null` 传给后端，这一点已由 `api.ts` 中的赋值逻辑处理。下载完成后，后端校验摘要并把结果写回到应用数据目录下的 `updates` 子目录。
+`asset.sha256` 可能是空值，前端要把它转换成 `null` 传给后端，这一点已由 `api.ts` 中的 `asset.sha256 ?? null` 转换逻辑处理。下载完成后，后端校验摘要并把结果写回到应用数据目录下的 `updates` 子目录。
 
-调用者应把返回的 `path` 交给 `applyUpdate`，而不是让用户手工选择文件。
+该命令强制要求 URL 必须以 `https://github.com/xcqm12/aurora-launcher/releases/download/` 或 `https://objects.githubusercontent.com/` 开头；不合法的地址会直接拒绝，防止任意远程地址被写入本地文件系统。同时文件名的非法字符会被剔除，最终产物落在 `updates/` 目录下，并用 `<名>.part` 临时文件保存断点续传进度。
+
+调用者应把返回的 `path` 交给下一阶段的安装命令，不要让用户手工选择文件或自行猜测路径。
 
 **本节来源**
 
-- [src/api.ts:436-439](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L436-L439)
+- [src/api.ts:343-345](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L343-L345)
 - [src-tauri/src/update.rs:200-236](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L200-L236)
 
 #### `applyUpdate(path)`
@@ -383,23 +412,122 @@ flowchart TD
 | 后端命令 | `apply_update` |
 | 参数 | 已下载的更新包路径 |
 | 返回 | `void` |
-| 失败形态 | 路径无效、摘要不符或执行安装流程失败 |
-| 副作用 | 执行安装程序替换旧二进制，通常会自动恢复应用 |
+| 失败形态 | 路径无效、摘要不符、文件格式无法识别、平台不匹配，或不是当前系统可用的安装版更新包 |
+| 副作用 | 执行 NSIS 安装器就地覆盖；Linux 经 pkexec 授权用 apt/dpkg 或 dnf/rpm 安装；随后旧进程退出并由新进程接管 |
 
-`apply_update` 负责安装流程。README 与维护注释表明：安装器会就地覆盖原安装位置，不触碰实例、账号与设置；便携版不走安装器，应由用户手动替换。
+`apply_update` 是面向“安装版”和“Linux 系统安装包”的统一入口。它首先调用 `validate_update_installer`，该函数内部会先经过 `validate_update_package` 定位更新目录、规范文件名并推断 platform/arch/kind；再调用 `installer_kind_supported(info.kind, host_platform())` 限定仅 Windows 上的 `setup` 和 Linux 上的 `deb`、`rpm` 可通过。不支持的目标会返回形如“该文件不是当前系统可用的安装版更新包”的错误。
 
-调用顺序应为：
+Windows 下会以隐藏控制台的方式启动安装包，并附加 `/S` 与 `/R` 参数：前者静默安装，后者在安装结束后重启启动器。此时原安装位置、快捷方式与注册表项保持不变，也不会清理由用户维护的实例、账户与设置数据。
 
-1. 检查更新。
-2. 从 `UpdateCheck.assets` 选出目标资产。
-3. 下载资产。
-4. 使用返回路径调用 `applyUpdate`。
-5. 等待安装完成或提示用户重试。
+Linux 下会通过 shell + `pkexec` 拉起授权流程，在其中按 `.deb` 或 `.rpm` 分别拼装安装命令：deb 采用 `dpkg -i -- "$1" || apt-get install -y -f -- "$1"`，rpm 采用 `rpm -Uvh --replacepkgs -- "$1" || dnf install -y -- "$1"`；安装成功后再用 `exec` 拉起新版程序并终止旧 shell 会话。失败时输出会追加到系统临时目录下的 `aurora-linux-update.log`。若系统中不存在 `pkexec`，命令会直接返回“未找到 pkexec（polkit），无法弹出系统授权；请手动安装下载的更新包”，避免后台挂起。
+
+需要注意的是：这个命令不处理 `portable`、`appimage`、`dmg` 与 `archive` 四类资产；把它们传进来会得到“不是当前系统可用的安装版更新包”之类的错误。此外，`downloads/updates/` 之外的任意路径也会被 `validate_update_package` 拒绝。
+
+```mermaid
+flowchart TD
+    Call(["applyUpdate(path)"]) --> Canonicalize["validate_update_package<br/>规范化更新目录与文件路径"]
+    Canonicalize --> InUpdates{"路径是否在 updates 内?"}
+    InUpdates -->|"否"| ErrPath["报错：更新文件不在更新目录内"]
+    InUpdates -->|"是"| Classify["classify_asset 推断 platform/arch/kind"]
+    Classify --> ValidForm{"是否为安装版可用形态?"}
+    ValidForm -->|"否"| ErrForm["报错：不是当前系统可用的安装版更新包"]
+    ValidForm -->|"是"| CheckPlatform{"platform 是否等于 host_platform?"}
+    CheckPlatform -->|"否"| ErrPlatform["报错：更新包适用于其他平台"]
+    CheckPlatform -->|"是"| PlatformBranch{"平台分支"}
+    PlatformBranch -->|"Windows"| Setup["启动 setup.exe /S /R"]
+    PlatformBranch -->|"Linux"| Pkexec["通过 sh + pkexec 授权安装 deb/rpm"]
+    PlatformBranch -->|"其它"| ErrUnsupported["报错：当前系统暂不支持自动安装更新"]
+    Setup --> ExitOld["等待 800 ms 后退出主进程"]
+    Pkexec --> ExitOld
+    ExitOld --> Done["OK"]
+```
+
+**图示来源**
+
+- [src-tauri/src/update.rs:698-795](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L698-L795)
 
 **本节来源**
 
-- [src/api.ts:440-440](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L440-L440)
-- [src-tauri/src/update.rs:505-516](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L505-L516)
+- [src/api.ts:346](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L346)
+- [src-tauri/src/update.rs:698-795](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L698-L795)
+
+#### `applyPortableUpdate(path)`
+
+| 项目 | 内容 |
+|---|---|
+| 前端签名 | `applyPortableUpdate(path: string): Promise<void>` |
+| 后端命令 | `apply_portable_update` |
+| 参数 | 已下载的更新包路径 |
+| 返回 | `void` |
+| 失败形态 | 文件不在更新目录、路径不可读、形态非便携版、平台不匹配、目标目录不可写、写入不完整、权限不可设置、助手启动失败、目标不是当前程序 |
+| 副作用 | 把下载包复制到 `<当前程序>.new`，启动替换助手完成原地改名与重启；上一轮的 `.old` 会在下一次启动时清理 |
+
+相比 `applyUpdate`，`apply_portable_update` 面向的是“启动器自替换”路径。它的核心差异在于：**不依赖系统安装器**，而是先备份当前 exe、再把新版本顶替原位，最后通过同名辅助进程完成原子替换。
+
+具体步骤如下：
+
+1. 调用 `validate_update_portable` 确认目标文件位于更新目录，并且其 `kind` 属于当前平台的便携版集合——Windows 下为 `portable`，Linux 下为 `appimage`。其它形式一律拒绝。
+2. 取得当前进程的可执行文件绝对路径作为替换目标；如果下载的文件就是当前 exe 自身，则直接拒绝“更新文件与当前程序相同”。
+3. 删除已有的 `<dest>.new`，把下载包复制到 `<当前程序>.new`。
+4. 比对源文件与新写入文件的元数据长度，如果不一致则认为写入不完整，主动删除 `.new` 并抛出“新版程序写入不完整（磁盘空间不足？），请重试”。
+5. 在 Unix 上设置 `0o755` 执行权限；若失败同样回滚删除 `.new` 并上报错误。
+6. 以原程序路径再次拉起自身，附加常量 `--portable-update-swap <下载包> <目标>` 三个参数。Windows 下同样隐藏窗口。
+7. 主进程休眠 800 毫秒后调用 `handle.exit(0)`，把控制权交给刚刚拉起的、带有助手参数的进程。
+
+新的进程入口发现命令行存在 `--portable-update-swap` 后会进入 `run_portable_update_helper`。它首先核对目标路径能否规范化为当前进程所在 exe —— Linux 下还要额外兼容 `$APPIMAGE` 变量指向的真实程序；任一命中才算通过。这构成关键安全边界：不允许替换助手成为批量改写任意 `.new` 文件的通用机制。
+
+参数正确后它会先冷却等待 1500 毫秒，让上一轮要求退出的旧进程有时间彻底结束；随后依次执行：
+
+| 阶段 | 操作 | 失败返回码 |
+|---|---|---|
+| 参数解析 | 寻找 `--portable-update-swap` 并取出下载包与目标路径 | 2 |
+| 目标判定 | 标准化并比较当前 exe 与目标 exe | 3 |
+| 冷却等待 | 休眠 1500 毫秒 | — |
+| 原地替换 | 删旧 `.old`、把原 exe 重命名为 `.old`、再移动 `.new` 到原位 | 1 |
+| 启动新程序 | 以原目录拉起 `<目标程序>`，清除 APPIMAGE/APPDIR 环境变量 | 1 |
+| 收尾 | 删除临时下载包，记录完成日志 | 0 |
+
+其中 `install_staged_program` 保证了原子性：一旦 `.new` 已成功写入目标位置，才会把原 exe 改名为 `.old`；若下一步写入失败，则会把 `.old` 回滚回原文件名，保证旧程序仍可启动。这也是为什么返回码 `1` 的场景下一定仍存在 `.old`，可通过手动恢复。
+
+替换完成后，旧版本的 `.old` 不会立刻删除，因为替换助手自身的 exe 可能仍处于存活期。下一个真正启动的 Aurora Launcher 会在后台循环最多 20 次、间隔 300 毫秒地清理旧版残留，直到找不到 `.old` 为止。这样就形成了“下载 → 应用 → 替换 → 清理”的闭环，无需用户手工清理旧文件。
+
+对于程序目录不可写（例如装在受保护的系统目录中）的情况，复制阶段会报错“无法写入当前程序目录（{error}）。安装版请改用对应的安装包，便携版请确认程序目录可写”；Unix 下若设置权限失败，则会补充相应权限错误。因此，把便携版安装到系统目录的用法应该改为走安装版更新路径，而不是继续调用自替换接口。
+
+```mermaid
+flowchart TD
+    Call(["applyPortableUpdate(path)"]) --> Validate["validate_update_portable"]
+    Validate -->|"失败"| ErrValidate["报错：不是当前系统可用的便携版更新包"]
+    Validate -->|"成功"| SelfCheck{"下载包是否等于当前 exe?"}
+    SelfCheck -->|"是"| ErrSelf["报错：更新文件与当前程序相同"]
+    SelfCheck -->|"否"| Copy["复制到 <当前程序>.new"]
+    Copy --> LengthCheck{"长度是否与源文件一致?"}
+    LengthCheck -->|"否"| CleanNew["删除 .new 并报错"]
+    LengthCheck -->|"是"| UnixPerm["Unix 设置 0o755"]
+    UnixPerm --> SpawnArgs["拉起自身并附加 --portable-update-swap"]
+    SpawnArgs --> OldExit["主进程休眠 800 ms 后 exit"]
+    OldExit --> HelperEntry["run_portable_update_helper"]
+    HelperEntry --> ParamParse{"含必需位置参数?"}
+    ParamParse -->|"否"| Code2["exit(2)，记录参数缺失"]
+    ParamParse -->|"是"| TargetsSelf{"目标是否为当前程序?"}
+    TargetsSelf -->|"否"| Code3["exit(3)，记录目标不是当前程序"]
+    TargetsSelf -->|"是"| CoolDown["冷却等待 1500 ms"]
+    CoolDown --> InstallSwap["install_staged_program 原地替换"]
+    InstallSwap -->|"失败"| Code1["exit(1)，保留 .old 备份"]
+    InstallSwap -->|"成功"| Launch["启动新程序"]
+    Launch -->|"失败"| Code1
+    Launch --> Done["删除临时下载包，exit(0)"]
+    Done --> Cleanup[".old 由下一轮启动清理"]
+```
+
+**图示来源**
+
+- [src-tauri/src/update.rs:796-857](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L796-L857)
+- [src-tauri/src/update.rs:858-1021](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L858-L1021)
+
+**本节来源**
+
+- [src/api.ts:347](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L347)
+- [src-tauri/src/update.rs:796-1021](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L796-L1021)
 
 #### `openUpdateFolder()`
 
@@ -415,8 +543,49 @@ flowchart TD
 
 **本节来源**
 
-- [src/api.ts:441-441](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L441-L441)
-- [src-tauri/src/update.rs:465-468](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L465-L468)
+- [src/api.ts:348](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L348)
+- [src-tauri/src/update.rs:700-701](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L700-L701)
+
+#### 基于 `asset.kind` 的分流规则
+
+下载完成后，`src/App.tsx` 中的 `downloadUpdateAsset` 依据 `asset.kind` 分流，不再单独检测文件名中的 `portable` 字样。
+
+| `asset.kind` | 安装方式 | 调用链 | 用户可见提示要点 |
+|---|---|---|---|
+| `setup` | 安装版 | `downloadUpdate` → `api.applyUpdate(result.path)` | 安装器就地覆盖旧版本，实例、账户与设置数据保留，随后自动重启 |
+| `deb` / `rpm` | Linux 系统安装包 | `downloadUpdate` → `api.applyUpdate(result.path)` | 弹出系统授权安装新版本，安装完成后自动重启 |
+| `portable` | 便携版自替换 | `downloadUpdate` → `api.applyPortableUpdate(result.path)` | 用新版便携包替换当前程序并自动重启，旧版本文件会自动清除 |
+| `appimage` | AppImage 自替换 | `downloadUpdate` → `api.applyPortableUpdate(result.path)` | 用新版 AppImage 替换当前程序并自动重启，旧版本文件会自动清除 |
+| `dmg` | macOS 安装包 | 停留在前端界面 | 不支持自动安装，请从更新目录手动安装 |
+| `archive` | 压缩包 | 停留在前端界面 | 不支持自动安装，请从更新目录手动安装 |
+| 其余未知值 | 兜底 | 停留在前端界面 | 显示“该更新包不支持自动安装” |
+
+`updateAssetLabel(kind)` 负责渲染人类可读标签，映射为 `安装版`、`便携版`、`AppImage`、`DEB 安装包`、`RPM 安装包`、`macOS 安装包`、`压缩包`，默认兜底为 `更新包`。这个映射只控制展示文案，实际安装决策仍集中在 `downloadUpdateAsset` 的 `asset.kind` 分支中。因此按钮旁的文本不应再重复判断 `asset.name.includes("portable")`，否则会出现展示与执行的歧义。
+
+```mermaid
+flowchart TD
+    Download(["downloadUpdate(asset)"]) --> Success{"下载成功?"}
+    Success -->|"否"| CatchErr["捕获错误，重置进度"]
+    Success -->|"是"| Switch["按 asset.kind 分流"]
+    Switch --> Set0["安装版 setup"]
+    Switch --> Set1["Linux 安装包 deb/rpm"]
+    Switch --> Set2["便携版 portable"]
+    Switch --> Set3["AppImage"]
+    Switch --> SetN["其它：dmg、archive 及未知"]
+    Set0 --> CallSetup["api.applyUpdate(path)"]
+    Set1 --> CallInstall["api.applyUpdate(path)"]
+    Set2 --> CallPortable["api.applyPortableUpdate(path)"]
+    Set3 --> CallAppImage["api.applyPortableUpdate(path)"]
+    SetN --> Manual["提示从更新目录手动安装"]
+```
+
+**图示来源**
+
+- [src/App.tsx:3758-3819](https://github.com/xcqm12/aurora-launcher/blob/main/src/App.tsx#L3758-L3819)
+
+**本节来源**
+
+- [src/App.tsx:3758-3819](https://github.com/xcqm12/aurora-launcher/blob/main/src/App.tsx#L3758-L3819)
 
 ### 多玩家联机命令
 
@@ -631,7 +800,7 @@ sequenceDiagram
 
 **本节来源**
 
-- [src/api.ts:442-442](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L442-L442)
+- [src/api.ts:362](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L362)
 - [src-tauri/src/lib.rs:340-343](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L340-L343)
 - [src-tauri/src/lib.rs:1931-1933](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1931-L1933)
 - [src-tauri/src/lib.rs:904-905](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L904-L905)
@@ -644,7 +813,7 @@ sequenceDiagram
 
 - 使用 try/catch 或 `promise.catch`。
 - 错误值是字符串，直接展示给用户前应做去换行和长度裁剪。
-- 不要静默吞掉错误，尤其是 `saveSettings`、`downloadUpdate`、`applyUpdate`。
+- 不要静默吞掉错误，尤其是 `saveSettings`、`downloadUpdate`、`applyUpdate`、`applyPortableUpdate`。
 
 #### 常见问题定位方向
 
@@ -658,6 +827,14 @@ sequenceDiagram
 | `sakura` 返回不支持的图片 | 第三方源返回 JSON、文本或非目标媒体类型 | 检查响应 `Content-Type` 并考虑切换来源 |
 | 更新检查报 Release 缺少标签 | GitHub 发布体不含 `tag_name` | 查看网络响应结构 |
 | `update_available` 始终为假 | `latest` 与 `current` 解析出相同四段版本 | 确认是否使用了 CI 注入的 `AURORA_BUILD_VERSION` |
+| 下载报错“更新下载地址不在官方 Release 域名内” | URL 未指向仓库官方域名 | 只能使用 `check_for_update` 返回的 `asset.url` |
+| `applyUpdate` 报不是安装版更新包 | 传入了 `portable`、`appimage`、`dmg` 或 `archive` | 改用 `applyPortableUpdate` 或手动安装 |
+| `applyPortableUpdate` 报不是便携版更新包 | 传入了安装版、DPKG/RPM、dmg 或 archive | 只有 `portable`(Windows) 与 `appimage`(Linux) 会走该路径 |
+| `applyPortableUpdate` 报新版程序写入不完整 | 磁盘空间不足或写入中断 | 重新下载并检查 `updates/` 目录剩余空间 |
+| `applyPortableUpdate` 报目标不是当前程序 | 助手的 `targets_self` 校验失败 | 检查辅助进程的命令行参数顺序和原 exe 路径符号链接 |
+| 更新提示“更新文件与当前程序相同” | 下载产物和当前 exe 是同一个文件 | 清除损坏的更新目录后再下载 |
+| 更新提示无法写入当前程序目录 | 便携版安装在系统目录，或 Windows 权限不足 | 改用安装版更新，或把便携版移动到用户目录 |
+| 更新提示无法设置新版程序执行权限 | Unix 目标不支持 chmod | 检查父目录是否可写，或改用安装版更新 |
 | 联机 `MpStatus` 日志断断续续 | 日志事件中断或状态刷新频率过高 | 改用事件增量推送 + 定期 `mpStatus` 回退 |
 | AI 测试回复为空 | 本机服务未启动、令牌过期或 LLM 返回异常 | 先调用 `aiSettings` 确认 `key_set` |
 
@@ -666,28 +843,24 @@ sequenceDiagram
 ```mermaid
 graph LR
     ApiTs["前端 API 模块<br/>src/api.ts"]
+    AppTsx["更新界面逻辑<br/>src/App.tsx"]
     LibRs["命令注册层<br/>src-tauri/src/lib.rs"]
     UpdateRs["更新命令实现<br/>src-tauri/src/update.rs"]
     MpRs["联机命令实现<br/>src-tauri/src/multiplayer.rs"]
     AiRs["AI 命令实现<br/>src-tauri/src/ai.rs"]
 
     ApiTs --> LibRs
+    AppTsx --> ApiTs
     LibRs --> UpdateRs
     LibRs --> MpRs
     LibRs --> AiRs
-    UpdateRs --> ApiTs
-    MpRs --> ApiTs
-    AiRs --> ApiTs
 ```
 
 **图示来源**
 
-- [src/api.ts:434-521](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L434-L521)
-- [src-tauri/src/lib.rs:1-13](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1-L13)
-- [src-tauri/src/lib.rs:3961-3991](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L3961-L3991)
-- [src-tauri/src/update.rs:1-18](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L1-L18)
-- [src-tauri/src/multiplayer.rs:1-11](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/multiplayer.rs#L1-L11)
-- [src-tauri/src/ai.rs:1-13](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/ai.rs#L1-L13)
+- [src/api.ts:340-388](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L340-L388)
+- [src/App.tsx:3758-3819](https://github.com/xcqm12/aurora-launcher/blob/main/src/App.tsx#L3758-L3819)
+- [src-tauri/src/lib.rs:5139-5147](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L5139-L5147)
 
 ### 完整调用序列总览
 
@@ -697,6 +870,7 @@ graph LR
 sequenceDiagram
     participant Page as "业务界面"
     participant Api as "src/api.ts"
+    participant App as "src/App.tsx"
     participant Lib as "src-tauri/src/lib.rs"
     participant Update as "update.rs"
     participant Multi as "multiplayer.rs"
@@ -714,13 +888,19 @@ sequenceDiagram
     Api->>Update: "check_for_update"
     Update-->>Page: "UpdateCheck"
 
-    Page->>Api: "downloadUpdate(asset)"
+    Page->>App: "按 label 显示 UpdateCheck.assets"
+    App->>Api: "downloadUpdate(asset)"
     Api->>Update: "download_update"
-    Update-->>Page: "UpdateDownload"
+    Update-->>App: "UpdateDownload"
 
-    Page->>Api: "applyUpdate(path)"
-    Api->>Update: "apply_update"
-    Update-->>Page: "void"
+    App->>Api: "按 asset.kind 选择 applyUpdate 或 applyPortableUpdate"
+    alt setup / deb / rpm
+        Api->>Update: "apply_update"
+    else portable / appimage
+        Api->>Update: "apply_portable_update"
+    else dmg / archive / unknown
+        Note over App: "提示从更新目录手动安装"
+    end
 
     Page->>Api: "mpHost"
     Api->>Multi: "mp_host"
@@ -741,28 +921,50 @@ sequenceDiagram
 
 **图示来源**
 
-- [src/api.ts:434-510](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L434-L510)
+- [src/api.ts:340-510](https://github.com/xcqm12/aurora-launcher/blob/main/src/api.ts#L340-L510)
+- [src/App.tsx:3758-3819](https://github.com/xcqm12/aurora-launcher/blob/main/src/App.tsx#L3758-L3819)
 - [src-tauri/src/lib.rs:2137-2277](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L2137-L2277)
-- [src-tauri/src/update.rs:141-516](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L141-L516)
+- [src-tauri/src/update.rs:141-1021](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/update.rs#L141-L1021)
 - [src-tauri/src/multiplayer.rs:116-179](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/multiplayer.rs#L116-L179)
 - [src-tauri/src/ai.rs:45-61](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/ai.rs#L45-L61)
 
 ### 开发者注意事项汇总
 
-1. **`AppSettings` 是全局可写配置。**  
+1. **`AppSettings` 是全局可写配置。**
    `settings()` 得到的对象可以在界面中被编辑，但不会自动落盘。修改后必须调用 `saveSettings` 才能让代理、下载源、JVM 参数、窗口尺寸、主题和数据目录真正生效。
 
-2. **更新版本比较由后端完成。**  
+2. **更新版本比较由后端完成。**
    `checkForUpdate` 已经把 `current`、`latest` 和 `update_available` 计算出来。前端不应重新实现四段版本的解析与比较，也不要试图根据 `assets.length > 0` 推断是否有新版本。
 
-3. **`MpStatus.log_tail` 需要事件订阅增量刷新。**  
+3. **`MpStatus.log_tail` 需要事件订阅增量刷新。**
    它是会话运行时的实时日志尾部，适合由 `ai-log`、`loader-progress`、`music_stream_chunk` 这类 Tauri 事件配合刷新。轮询 `mpStatus` 仅用于获取整体运行状态和对齐完整视图。
 
-4. **设置保存可能迁移目录。**  
+4. **设置保存可能迁移目录。**
    `saveSettings` 不仅写入配置，还可能在 `data_dir` 变化时迁移账号、实例、樱花缓存、认证数据和 EasyTier 目录。业务层不要把“保存完成”当作“配置已同步到 UI”的最终结论；应在界面层做一次 `settings()` 刷新，避免新旧对象混合。
 
-5. **联网命令要区分连接错误和业务错误。**  
-   `testProxy` 尽量返回结构化结果，但其他命令如 `checkForUpdate`、`downloadUpdate`、`applyUpdate`、`ai_test_chat` 会以 Promise 拒绝形式抛出字符串。调用方应按拒绝分支统一处理，而不是依赖非空响应。
+5. **联网命令要区分连接错误和业务错误。**
+   `testProxy` 尽量返回结构化结果，但其他命令如 `checkForUpdate`、`downloadUpdate`、`applyUpdate`、`applyPortableUpdate`、`ai_test_chat` 会以 Promise 拒绝形式抛出字符串。调用方应按拒绝分支统一处理，而不是依赖非空响应。
 
-6. **敏感字段不在设置视图中暴露。**  
+6. **敏感字段不在设置视图中暴露。**
    AI 的真实密钥不在 `aiSettings` 中返回，只返回 `key_set`。保存时使用 `AiSettingsInput.key`，并保持未变更时为 `undefined`，以避免误覆盖或明文泄露。
+
+7. **下载后的安装路径应由 `asset.kind` 决定。**
+   `setup`、`deb`、`rpm` 共用 `applyUpdate`，由后端进一步限定为“安装版可用形态”；`portable` 与 `appimage` 改用 `applyPortableUpdate`，由其后端负责 `.new` 写入、原地替换、辅助进程拉起与 `.old` 清理；`dmg`、`archive` 及其他未知值留在前端提示用户手动安装，不要误调任一安装命令。界面按钮旁的可读标签也应改由 `updateAssetLabel(kind)` 产出，减少重复判断。
+
+8. **便携版自替换是原子替换，失败会保留 `.old`。**
+   如果用户观察到更新后仍是旧版本，应先确认是否存在 `<程序名>.old` 并可手动恢复，再检查 `aurora-portable-update.log` 中记录的退出码：`2` 表示参数缺失，`3` 表示目标不是当前程序，`1` 表示原地替换或新进程启动失败。
+
+9. **`updates/` 是命令层的唯一可信更新目录。**
+   `validate_update_package` 会拒绝任何不在该目录规范化路径下的输入；`download_update` 也会清理该目录下除目标以外的残留文件。因此前端不要直接把任意临时路径传给 `applyUpdate` 或 `applyPortableUpdate`，而应使用 `UpdateDownload.path`。
+
+10. **便携版同样严格限定更新目录与可自替换的 kind。**
+    Linux 下非 AppImage 程序不得进入自替换流程，因为 deb/rpm 装出的二进制由系统包管理器托管，直接改名会让包数据库与实际文件不一致；此时应改用 `deb` 或 `rpm` 安装路径。程序目录不可写时，`apply_portable_update` 会明确返回错误并提示改用安装版，不会悄悄放弃更新。
+
+11. **`apply_portable_update` 的参数顺序就是位置参数。**
+    新进程启动时必须把 `PORTABLE_SWAP_FLAG`、下载包路径、目标 exe 路径按这个顺序传入；助手侧通过查找该标志再向后取两个位置参数。参数顺序变化会使 `targets_self` 校验失败并返回退出码 `3`。
+
+12. **安装版 Linux 路径会把日志追加到临时目录。**
+    `spawn_linux_package_install` 在无法打开日志文件时会降级把 stdout/stderr 丢弃，因此遇到安装失败时应优先检查 `tmpdir/aurora-linux-update.log`，而不是依赖返回值的堆栈。
+
+13. **`openUpdateFolder` 不做完整性校验。**
+    它仅调用操作系统提供的目录打开能力；`tauri_plugin_opener` 无法访问更新目录时会返回字符串错误。排查更新问题时用它快速确认 `updates/` 是否已被清理完毕最方便。

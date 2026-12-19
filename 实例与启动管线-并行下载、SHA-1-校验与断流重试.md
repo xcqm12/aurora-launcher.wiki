@@ -31,12 +31,12 @@ Aurora Minecraft Launcher（`aurora-launcher`）在启动流程中需要下载�
 
 本技术设计文档聚焦以下目标：
 
-- 说明 `DownloadItem` 数据结构（url、path、sha1、size）及其在并发流水线中的角色；
-- 说明基于 `futures::stream::StreamExt` 实现的并发度控制；
+- 说明 `DownloadItem` 数据结构（`url`、`path`、`sha1`、`size`）及其在并发流水线中的角色；
+- 说明基于 `futures::stream::StreamExt` 实现的并发度控制（原生管线默认 **16**）；
 - 梳理五类条目（Library/artifact、AssetIndex、Assets Object、Logging File、client.jar）各自收集清单的时序；
 - 解析专用 `resource_client` / `download_resource_with` / `try_download_resource` 管线中 `.aurora.part` 的分片写入与 `Range: bytes=start-` 断点续传实现；
 - 每块到达时用 `sha1::Digest` / `sha2::Sha512` 进行实时增量校验并与清单比对，失败则删除残片并重试；
-- 说明重试次数由 `DOWNLOAD_ATTEMPTS` 控制、异常信息经 `friendly_download_error` 转成友好提示、错误经 `hide_console` 隐藏控制台输出的机制；
+- 说明重试次数由 `DOWNLOAD_ATTEMPTS` 控制、异常信息经 `friendly_download_error` 转成友好提示、外部命令输出经 `hide_console` 隐藏控制台输出的机制；
 - 说明整合包场景（`packs.rs` 的 `download_pack_file`）使用多地址回退白名单与 SHA-512 / SHA-1 校验；
 - 给出完整调用流程图、下载目录布局示意，以及常见失败场景的定位方法。
 
@@ -46,8 +46,8 @@ Aurora Minecraft Launcher（`aurora-launcher`）在启动流程中需要下载�
 
 | 文件 | 职责 |
 | --- | --- |
+| [lib.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs) | `DOWNLOAD_ATTEMPTS`、`friendly_download_error`、`stream_response_body`、`download_bytes_retry`、`resource_client`、`download_resource_with`、`try_download_resource`、`download_curseforge_resource`、`write_atomic`、`hide_console` |
 | [launch.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs) | 启动准备、`prepare` 流水线、`DownloadItem`、`download_all`、`download_one`、`download_streaming`、`try_download_stream`、候选 URL 生成 |
-| [lib.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs) | `DOWNLOAD_ATTEMPTS`、`friendly_download_error`、`stream_response_body`、`download_bytes_retry`、`resource_client`、`download_resource_with`、`try_download_resource`、`download_curseforge_resource`、`write_atomic` |
 | [packs.rs](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/packs.rs) | `.mrpack` / CurseForge 打包导入、`download_pack_file`、`allowed_pack_host` 白名单、`safe_relative` 安全检查 |
 | [Cargo.toml](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/Cargo.toml) | 声明 `reqwest` 的 `stream` 特性、`sha1`/`sha2`、`hex`、`futures`、`zip` 等依赖 |
 
@@ -98,14 +98,14 @@ graph TB
 
 **图表来源**
 
-- [launch.rs:640-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L640-L882)
+- [launch.rs:661-798](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L661-L798)
 - [lib.rs:1560-2000](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1560-L2000)
 - [packs.rs:82-160](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/packs.rs#L82-L160)
 
 **本节来源**
 
-- [launch.rs:600-900](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L600-L900)
 - [lib.rs:1530-2000](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1530-L2000)
+- [launch.rs:640-900](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L640-L900)
 - [packs.rs:70-200](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/packs.rs#L70-L200)
 - [Cargo.toml:22-36](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/Cargo.toml#L22-L36)
 
@@ -122,7 +122,7 @@ graph TB
 | sha1 | Option<String> | 期望的 SHA-1 十六进制串，`None` 表示跳过校验 |
 | size | u64 | 期望字节数，`0` 表示未知大小 |
 
-该结构在 `build_asset_items`、`prepare`、`cf_file_info` 等处被构造，随后被统一交给 `download_all` → `download_one` → `download_streaming` → `try_download_stream` 处理。
+该结构在 `build_asset_items`、`prepare` 等处被构造，随后被统一交给 `download_all` → `download_one` → `download_streaming` → `try_download_stream` 处理。注意其 `size` 字段为 `u64`（而非 `Option<u64>`），下游 `try_download_stream` 以 `item.size > 0` 判断是否做长度校验。
 
 **本节来源**
 
@@ -145,7 +145,7 @@ flowchart TD
     CHECK -->|否| SET["计算 concurrency<br/>Native=16/6, Compat=8/2"]
     SET --> MAP["futures::stream::iter<br/>map each DownloadItem"]
     MAP --> BUF["buffer_unordered(concurrency)"]
-    BUF --> TASK["下载一个 item"]
+    BUF --> TASK[\"下载一个 item\"]
     TASK --> DONE["done.fetch_add(1)<br/>count % 25 == 0 则 report"]
     DONE --> FINISH{"是否所有 task 完成"}
     FINISH -->|否| TASK
@@ -156,11 +156,11 @@ flowchart TD
 
 **图表来源**
 
-- [launch.rs:799-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L799-L882)
+- [launch.rs:830-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L830-L882)
 
 **本节来源**
 
-- [launch.rs:799-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L799-L882)
+- [launch.rs:830-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L830-L882)
 
 ### 重试上限 DOWNLOAD_ATTEMPTS
 
@@ -174,8 +174,8 @@ flowchart TD
 
 **本节来源**
 
-- [lib.rs:1563](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1563)
-- [launch.rs:668-680](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L668-L680)
+- [lib.rs:1597](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1597)
+- [launch.rs:661-680](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L661-L680)
 
 ### 原子写入约定
 
@@ -186,7 +186,7 @@ flowchart TD
 **本节来源**
 
 - [lib.rs:1996-2000](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1996-L2000)
-- [launch.rs:684-689](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L684-L689)
+- [launch.rs:700-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L700-L730)
 
 ## 架构总览
 
@@ -227,7 +227,7 @@ sequenceDiagram
 
 **图表来源**
 
-- [launch.rs:657-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L657-L882)
+- [launch.rs:661-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L661-L882)
 
 ## 关键组件详解
 
@@ -271,12 +271,12 @@ flowchart TD
 
 **图表来源**
 
-- [launch.rs:657-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L657-L730)
+- [launch.rs:680-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L680-L730)
 
 **本节来源**
 
-- [launch.rs:657-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L657-L730)
-- [launch.rs:731-798](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L731-L798)
+- [launch.rs:680-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L680-L730)
+- [launch.rs:661-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L661-L730)
 
 ### 组件 B：五类条目的清单收集与时序
 
@@ -422,7 +422,7 @@ flowchart TD
 
 **本节来源**
 
-- [lib.rs:1565-1615](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1565-L1615)
+- [lib.rs:1599-1615](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1599-L1615)
 - [lib.rs:1640-1920](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1640-L1920)
 
 ### 组件 E：CurseForge 受保护下载
@@ -497,7 +497,7 @@ flowchart TD
 
 **本节来源**
 
-- [lib.rs:892-900](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L892-L900)
+- [lib.rs:926-940](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L926-L940)
 
 ### 旧实现与新实现的差异对比
 
@@ -519,12 +519,12 @@ flowchart TD
 
 **本节来源**
 
-- [lib.rs:1565-1615](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1565-L1615)
+- [lib.rs:1599-1615](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1599-L1615)
 - [lib.rs:1640-1920](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1640-L1920)
 
 ### 组件 H：断点续传的现状说明
 
-当前 `try_download_stream`（启动管线）仍然每次均从头重新发起请求，并用 `File::create(&part_path)` 每次从零开始写入临时文件，尚未利用 `seek` 做真正的断点续传。也就是说：
+当前 `try_download_stream`（启动管线）仍然每次均从头重新发起请求，并用 `File::create` 每次从零开始写入临时文件，尚未利用 `seek` 做真正的断点续传。也就是说：
 
 - `File::create` 会每次清空 `.aurora.part`，不保留上次进度；
 - 没有使用 `std::io::Seek` / `seek(SeekFrom::Start(...))` 做断点续传；
@@ -533,7 +533,7 @@ flowchart TD
 
 **本节来源**
 
-- [launch.rs:657-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L657-L730)
+- [launch.rs:680-730](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L680-L730)
 - [lib.rs:1800-1920](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1800-L1920)
 
 ## 依赖关系分析
@@ -652,9 +652,9 @@ classDiagram
 
 **本节来源**
 
-- [lib.rs:1568-1600](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1568-L1600)
+- [lib.rs:1599-1605](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1599-L1605)
 - [lib.rs:1725-1780](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1725-L1780)
-- [launch.rs:799-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L799-L882)
+- [launch.rs:830-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L830-L882)
 
 ### 校验不符（SHA-1 / SHA-512）
 
@@ -758,7 +758,7 @@ flowchart TD
 
 **图表来源**
 
-- [launch.rs:657-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L657-L882)
+- [launch.rs:661-882](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L661-L882)
 
 ## 结论
 
@@ -779,11 +779,11 @@ Aurora Launcher 的下载子系统围绕 `DownloadItem` 这一个最小单元构
 
 | 名称 | 位置 | 值/行为 |
 | --- | --- | --- |
-| `DOWNLOAD_ATTEMPTS` | [lib.rs:1563](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1563) | `3` |
+| `DOWNLOAD_ATTEMPTS` | [lib.rs:1597](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1597) | `3` |
 | `DownloadFail::Terminal` / `Retryable` | [launch.rs:640-645](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L640-L645) | 区分确定性失败与可重试错误 |
 | `ResourceHash::None` / `Sha1` / `Sha512` | [lib.rs:1600-1615](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1600-L1615) | 资源管线哈希模式 |
 | `ResourceFail::Terminal` / `Retryable` | [lib.rs:1617-1629](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1617-L1629) | 资源管线失败分类 |
-| `concurrency = 16`（Native） | [launch.rs:815-830](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L815-L830) | 原生管线默认并发度 |
+| `concurrency = 16`（Native） | [launch.rs:830-845](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/launch.rs#L830-L845) | 原生管线默认并发度 |
 | `MODRINTH_MIRROR_URL_CDN` | [lib.rs:1766](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1766) | 自建反代 base |
 | `resource_client` | [lib.rs:1565-1585](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1565-L1585) | 连接超时 15 s + 读空闲 30 s |
 | `download_resource_with` | [lib.rs:1640-1724](https://github.com/xcqm12/aurora-launcher/blob/main/src-tauri/src/lib.rs#L1640-L1724) | 上限 2 GiB + 已存在复用 + 候选轮询 |
