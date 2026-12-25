@@ -69,7 +69,9 @@
 - **服务端辅助服务**（[总览](<服务端辅助服务>)）
   - [Cloudflare Worker 区域网关](<服务端辅助服务-Cloudflare-Worker-区域网关>)
   - [CurseForge API 代理（cf-proxy）](<服务端辅助服务-CurseForge-API-代理（cf-proxy）>)
+  - [CurseForge API 代理（cf-proxy）](<服务端辅助服务-MC百科中文名解析代理服务-CurseForge-API-代理（cf-proxy）>)
   - [MC百科中文名解析代理服务](<服务端辅助服务-MC百科中文名解析代理服务>)
+  - [Nginx 限流与安全响应头片段](<服务端辅助服务-分发站点（静态下载页与音乐代理）-Nginx-限流与安全响应头片段>)
   - [分发站点（静态下载页与音乐代理）](<服务端辅助服务-分发站点（静态下载页与音乐代理）>)
 - **架构总览**（[总览](<架构总览>)）
   - [Tauri IPC 数据流与安全边界](<架构总览-Tauri-IPC-数据流与安全边界>)
